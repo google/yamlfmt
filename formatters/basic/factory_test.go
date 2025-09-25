@@ -17,6 +17,7 @@ package basic_test
 import (
 	"testing"
 
+	"github.com/editorconfig/editorconfig-core-go/v2"
 	"github.com/google/yamlfmt"
 	"github.com/google/yamlfmt/formatters/basic"
 )
@@ -117,6 +118,82 @@ func TestNewWithConfigRetainsDefaultValues(t *testing.T) {
 			}
 			if *basicFormatter.Config != tc.expectedConfig {
 				t.Fatalf("configs differed:\nexpected: %v\ngot: %v", *basicFormatter.Config, tc.expectedConfig)
+			}
+		})
+	}
+}
+
+func TestNewFormatterWithEditorConfig(t *testing.T) {
+	boolPtr := func(b bool) *bool { return &b }
+
+	testCases := []struct {
+		name           string
+		configMap      map[string]any
+		ec             *editorconfig.Definition
+		expectedConfig basic.Config
+	}{
+		{
+			name: "applies supported editorconfig properties",
+			ec: &editorconfig.Definition{
+				IndentSize:             "4",
+				EndOfLine:              editorconfig.EndOfLineCrLf,
+				TrimTrailingWhitespace: boolPtr(true),
+				InsertFinalNewline:     boolPtr(true),
+			},
+			expectedConfig: basic.Config{
+				Indent:                 4,
+				LineEnding:             yamlfmt.LineBreakStyleCRLF,
+				PadLineComments:        1,
+				TrimTrailingWhitespace: true,
+				EOFNewline:             true,
+			},
+		},
+		{
+			name: "ignores unsupported values",
+			ec: &editorconfig.Definition{
+				IndentStyle: editorconfig.IndentStyleTab,
+				IndentSize:  "tab",
+				EndOfLine:   editorconfig.EndOfLineCr,
+			},
+			expectedConfig: *basic.DefaultConfig(),
+		},
+		{
+			name: "explicit config overrides editorconfig including false booleans",
+			configMap: map[string]any{
+				"indent":                   2,
+				"line_ending":              yamlfmt.LineBreakStyleLF,
+				"trim_trailing_whitespace": false,
+				"eof_newline":              false,
+			},
+			ec: &editorconfig.Definition{
+				IndentSize:             "4",
+				EndOfLine:              editorconfig.EndOfLineCrLf,
+				TrimTrailingWhitespace: boolPtr(true),
+				InsertFinalNewline:     boolPtr(true),
+			},
+			expectedConfig: basic.Config{
+				Indent:                 2,
+				LineEnding:             yamlfmt.LineBreakStyleLF,
+				PadLineComments:        1,
+				TrimTrailingWhitespace: false,
+				EOFNewline:             false,
+			},
+		},
+	}
+
+	factory := basic.BasicFormatterFactory{}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			formatter, err := factory.NewFormatterWithEditorConfig(tc.configMap, tc.ec)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			basicFormatter, ok := formatter.(*basic.BasicFormatter)
+			if !ok {
+				t.Fatal("expected *basic.BasicFormatter")
+			}
+			if *basicFormatter.Config != tc.expectedConfig {
+				t.Fatalf("configs differed:\nexpected: %+v\ngot: %+v", tc.expectedConfig, *basicFormatter.Config)
 			}
 		})
 	}

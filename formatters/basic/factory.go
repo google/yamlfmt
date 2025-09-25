@@ -15,6 +15,7 @@
 package basic
 
 import (
+	"github.com/editorconfig/editorconfig-core-go/v2"
 	"github.com/google/yamlfmt"
 	"github.com/mitchellh/mapstructure"
 )
@@ -26,7 +27,15 @@ func (f *BasicFormatterFactory) Type() string {
 }
 
 func (f *BasicFormatterFactory) NewFormatter(configData map[string]any) (yamlfmt.Formatter, error) {
+	return f.NewFormatterWithEditorConfig(configData, nil)
+}
+
+func (f *BasicFormatterFactory) NewFormatterWithEditorConfig(
+	configData map[string]any,
+	ec *editorconfig.Definition,
+) (yamlfmt.Formatter, error) {
 	config := DefaultConfig()
+	config.applyEditorConfig(ec)
 	if configData != nil {
 		err := mapstructure.Decode(configData, &config)
 		if err != nil {
