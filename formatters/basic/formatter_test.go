@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/yamlfmt/formatters/basic"
 	"github.com/google/yamlfmt/formatters/basic/features"
+	"github.com/google/yamlfmt/pkg/yaml"
 	"github.com/stretchr/testify/require"
 )
 
@@ -391,6 +392,75 @@ func TestRetainLineBreaksLongLine(t *testing.T) {
 			got, err := f.Format([]byte(input))
 			require.NoError(t, err)
 			require.Contains(t, string(got), longValue, "the long single-line value must survive formatting")
+		})
+	}
+}
+
+func TestBlockScalarStability(t *testing.T) {
+	testCases := []struct {
+		name   string
+		input  string
+		expect string
+	}{
+		{
+			name:   "literal with trailing whitespace stays literal (#185)",
+			input:  "a: |\n b \n c\n",
+			expect: "a: |\n  b \n  c\n",
+		},
+		{
+			name:   "folded starting with a flow indicator (#264)",
+			input:  "key: >\n  [\n    This is not YAML\n  ]\n",
+			expect: "key: >\n  [\n    This is not YAML\n  ]\n",
+		},
+		{
+			name: "folded with more-indented lines (#169)",
+			input: `list: >-
+  [
+    {% for host in servers %}
+      {"ip": "{{ host }}"},
+    {% endfor %}
+  ]
+`,
+			expect: `list: >-
+  [
+    {% for host in servers %}
+      {"ip": "{{ host }}"},
+    {% endfor %}
+  ]
+`,
+		},
+		{
+			name:   "folded with trailing whitespace stays folded",
+			input:  "a: >\n  b \n  c\n",
+			expect: "a: >\n  b  c\n",
+		},
+	}
+	configs := []map[string]any{
+		{},
+		{"retain_line_breaks": true},
+		{"max_line_length": 10},
+		{"scan_folded_as_literal": true},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, config := range configs {
+				t.Run(fmt.Sprint(config), func(t *testing.T) {
+					f, err := factory.NewFormatter(config)
+					require.NoError(t, err)
+					first, err := f.Format([]byte(tc.input))
+					require.NoError(t, err)
+					if len(config) == 0 {
+						require.Equal(t, tc.expect, string(first))
+					}
+					var want, got any
+					require.NoError(t, yaml.Unmarshal([]byte(tc.input), &want))
+					require.NoError(t, yaml.Unmarshal(first, &got))
+					require.Equal(t, want, got, "formatting changed the value")
+					second, err := f.Format(first)
+					require.NoError(t, err)
+					require.Equal(t, string(first), string(second), "formatting is not idempotent")
+				})
+			}
 		})
 	}
 }
