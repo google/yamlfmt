@@ -29,6 +29,7 @@ var (
 source yaml and formatted yaml.`)
 	flagDry *bool = flag.Bool("dry", false, `Perform a dry run; show the output of a formatting
 operation without performing it.`)
+	flagStdinFilename             = flag.String("stdin_filename", "", "Apply path filters to stdin using this filename")
 	flagIn                *bool   = flag.Bool("in", false, "Format yaml read from stdin and output to stdout")
 	flagVersion           *bool   = flag.Bool("version", false, "Print yamlfmt version")
 	flagConf              *string = flag.String("conf", "", "Read yamlfmt config from this path")

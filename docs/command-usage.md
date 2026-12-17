@@ -41,6 +41,18 @@ cat x.yaml | yamlfmt -
 cat x.yaml | yamlfmt /dev/stdin
 cat x.yaml | yamlfmt -in
 ```
+Use `-stdin_filename` to apply include and exclude paths to a buffer, even
+before saving it. For example, with `match_type: doublestar` and
+`exclude: ["**/generated/**"]`, the following command returns its input
+unchanged:
+
+```sh
+printf 'key:    value\n' | yamlfmt -stdin_filename deploy/generated/service.yaml -
+```
+
+The filename is used only for path matching. The formatter reads stdin and
+writes stdout. Omit the flag to format stdin without path filters.
+
 (Despite `/dev/stdin` and `-` being Linux/Bash standards, this convention was manually implemented in a cross-platform way. It will function identically on Windows. Would you want to use the Linux standards like this on Windows? I don't know, but it will work :smile:)
 
 ### Dry Run

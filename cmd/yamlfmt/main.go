@@ -60,10 +60,11 @@ func run() error {
 	}
 
 	c := &command.Command{
-		Operation: getOperationFromFlag(),
-		Registry:  getFullRegistry(),
-		Quiet:     *flagQuiet || *flagQuietShort,
-		Verbose:   *flagVerbose || *flagVerboseShort,
+		Operation:     getOperationFromFlag(),
+		StdinFilename: *flagStdinFilename,
+		Registry:      getFullRegistry(),
+		Quiet:         *flagQuiet || *flagQuietShort,
+		Verbose:       *flagVerbose || *flagVerboseShort,
 	}
 
 	configData := map[string]any{}

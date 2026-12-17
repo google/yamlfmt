@@ -44,3 +44,28 @@ func TestLineEndingFormatterVsGlobal(t *testing.T) {
 	formatterLineEnding := configMap["line_ending"].(yamlfmt.LineBreakStyle)
 	assert.Assert(t, formatterLineEnding == yamlfmt.LineBreakStyleLF, "expected formatter's line ending to be lf")
 }
+
+func TestStdinFilename(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		mode             yamlfmt.MatchType
+		include, exclude []string
+		filename         string
+		want             bool
+	}{
+		{"unsaved module", yamlfmt.MatchTypeStandard, []string{"deploy"}, nil, "deploy/app.yaml", true},
+		{"excluded tree", yamlfmt.MatchTypeStandard, nil, []string{"build"}, "build/app.yaml", false},
+		{"sibling", yamlfmt.MatchTypeStandard, nil, []string{"build"}, "builder/app.yaml", true},
+		{"outside include", yamlfmt.MatchTypeDoublestar, []string{"ci/**/*.yaml"}, nil, "deploy/job.yaml", false},
+		{"excluded basename", yamlfmt.MatchTypeDoublestar, nil, []string{"**/skip.yaml"}, "skip.yaml", false},
+		{"nested workflow", yamlfmt.MatchTypeDoublestar, []string{"ci/**/*.yaml"}, nil, "ci/tasks/job.yaml", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Command{StdinFilename: tc.filename, Config: &Config{MatchType: tc.mode, Include: tc.include, Exclude: tc.exclude, Extensions: []string{"yaml"}}}
+			got, err := c.matchStdin()
+			if err != nil || got != tc.want {
+				t.Fatalf("matchStdin() = %v, %v, want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+}
