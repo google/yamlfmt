@@ -305,7 +305,7 @@ func makeCommandConfigFromData(configData map[string]any) (*command.Config, erro
 	config.MatchType = pickFirst(config.MatchType, yamlfmt.MatchType(*flagMatchType), defaultMatchType)
 
 	// Overwrite config if includes are provided through args
-	if len(flag.Args()) > 0 {
+	if len(flag.Args()) > 0 && !isStdinArg() {
 		config.Include = flag.Args()
 	}
 

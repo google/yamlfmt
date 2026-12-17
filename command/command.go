@@ -53,14 +53,18 @@ type Config struct {
 }
 
 type Command struct {
-	Operation yamlfmt.Operation
-	Registry  *yamlfmt.Registry
-	Config    *Config
-	Quiet     bool
-	Verbose   bool
+	Operation     yamlfmt.Operation
+	StdinFilename string
+	Registry      *yamlfmt.Registry
+	Config        *Config
+	Quiet         bool
+	Verbose       bool
 }
 
 func (c *Command) Run() error {
+	if c.StdinFilename != "" && c.Operation != yamlfmt.OperationStdin {
+		return errors.New("-stdin_filename requires -in, - or /dev/stdin")
+	}
 	formatter, err := c.getFormatter()
 	if err != nil {
 		return err
@@ -140,6 +144,16 @@ func (c *Command) Run() error {
 		if err != nil {
 			return err
 		}
+		if c.StdinFilename != "" {
+			matched, err := c.matchStdin()
+			if err != nil {
+				return err
+			}
+			if !matched {
+				_, err := os.Stdout.Write(stdinYaml)
+				return err
+			}
+		}
 		out, err := eng.FormatContent(stdinYaml)
 		if err != nil {
 			return err
@@ -216,7 +230,7 @@ func (c *Command) analyzePaths(paths []string) ([]string, error) {
 	return includePaths, err
 }
 
-func (c *Command) makePathCollector() (yamlfmt.PathCollector, error) {
+func (c *Command) makePathCollector() (pathMatcher, error) {
 	switch c.Config.MatchType {
 	case yamlfmt.MatchTypeDoublestar:
 		return &yamlfmt.DoublestarCollector{
@@ -246,6 +260,25 @@ func (c *Command) makePathCollector() (yamlfmt.PathCollector, error) {
 
 func (c *Command) makeAnalyzer() (yamlfmt.ContentAnalyzer, error) {
 	return yamlfmt.NewBasicContentAnalyzer(c.Config.RegexExclude)
+}
+
+// Match the editor buffer without walking the workspace or opening the named file.
+func (c *Command) matchStdin() (bool, error) {
+	collector, err := c.makePathCollector()
+	if err != nil {
+		return false, err
+	}
+	matched, err := collector.MatchPath(c.StdinFilename)
+	if err != nil || !matched || !c.Config.GitignoreExcludes {
+		return matched, err
+	}
+	paths, err := yamlfmt.ExcludeWithGitignore(c.Config.GitignorePath, []string{c.StdinFilename})
+	return len(paths) > 0, err
+}
+
+type pathMatcher interface {
+	yamlfmt.PathCollector
+	MatchPath(string) (bool, error)
 }
 
 func readFromStdin() ([]byte, error) {

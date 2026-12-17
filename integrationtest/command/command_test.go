@@ -20,6 +20,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -210,4 +213,22 @@ func TestKyamlFlag(t *testing.T) {
 		Command: yamlfmtWithArgs("-kyaml ."),
 		Update:  *updateFlag,
 	}.Run(t)
+}
+
+func TestStdinFilename(t *testing.T) {
+	dir := t.TempDir()
+	config := []byte("match_type: doublestar\ninclude: ['deploy/**/*.yaml']\nexclude: ['**/skip.yaml']\nline_ending: lf\n")
+	if err := os.WriteFile(filepath.Join(dir, ".yamlfmt"), config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const input = "key:    value\r\n"
+	for name, want := range map[string]string{"deploy/skip.yaml": input, "other/job.yaml": input, "deploy/job.yaml": "key: value\n"} {
+		cmd := exec.Command(yamlfmtBin, "-no_global_conf", "-stdin_filename", name, "-")
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("%s: got %q, %v, want %q", name, out, err, want)
+		}
+	}
 }
