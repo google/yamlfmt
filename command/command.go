@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
 	"github.com/google/yamlfmt"
 	"github.com/google/yamlfmt/engine"
@@ -66,7 +67,7 @@ func (c *Command) Run() error {
 		return err
 	}
 
-	lineSepChar, err := c.Config.LineEnding.Separator()
+	lineSepChar, err := c.defaultLineEnding().Separator()
 	if err != nil {
 		return err
 	}
@@ -151,6 +152,9 @@ func (c *Command) Run() error {
 		if err != nil {
 			return err
 		}
+		if c.Config.LineEnding == "" {
+			commandConfig["line_ending"] = c.defaultLineEnding()
+		}
 		delete(commandConfig, "formatter")
 		out, err := yaml.Marshal(commandConfig)
 		if err != nil {
@@ -174,6 +178,32 @@ func (c *Command) Run() error {
 	return nil
 }
 
+func (c *Command) defaultLineEnding() yamlfmt.LineBreakStyle {
+	if c.Config.LineEnding != "" {
+		return c.Config.LineEnding
+	}
+	if runtime.GOOS == "windows" {
+		return yamlfmt.LineBreakStyleCRLF
+	}
+	return yamlfmt.LineBreakStyleLF
+}
+
+func (c *Command) formatterSettings() map[string]any {
+	settings := map[string]any{}
+	if c.Config.FormatterConfig != nil {
+		for k, v := range c.Config.FormatterConfig.FormatterSettings {
+			settings[k] = v
+		}
+	}
+	// Formatter-level line_ending takes precedence over top-level line_ending.
+	// Leave the key absent when top-level line_ending is unset so fallback
+	// configuration sources can still apply.
+	if _, ok := settings["line_ending"]; !ok && c.Config.LineEnding != "" {
+		settings["line_ending"] = c.Config.LineEnding
+	}
+	return settings
+}
+
 func (c *Command) getFormatter() (yamlfmt.Formatter, error) {
 	var factoryType string
 
@@ -182,20 +212,13 @@ func (c *Command) getFormatter() (yamlfmt.Formatter, error) {
 	// if I remember that to be the case. :)
 	if c.Config.FormatterConfig != nil {
 		factoryType = c.Config.FormatterConfig.Type
-
-		// The line ending set within the formatter settings takes precedence over setting
-		// it from the top level config. If it's not set in formatter settings, then
-		// we use the value from the top level.
-		if _, ok := c.Config.FormatterConfig.FormatterSettings["line_ending"]; !ok {
-			c.Config.FormatterConfig.FormatterSettings["line_ending"] = c.Config.LineEnding
-		}
 	}
 
 	factory, err := c.Registry.GetFactory(factoryType)
 	if err != nil {
 		return nil, err
 	}
-	return factory.NewFormatter(c.Config.FormatterConfig.FormatterSettings)
+	return factory.NewFormatter(c.formatterSettings())
 }
 
 func (c *Command) collectPaths() ([]string, error) {
