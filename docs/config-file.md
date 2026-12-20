@@ -113,6 +113,26 @@ This hotfix is flaky. It is very hard to reconstruct data like this without pars
 
 In addition, while with this feature the `%YAML` directive may work, the formatter very specifically supports only the [YAML 1.2 spec](https://yaml.org/spec/1.2.2/). So the `%YAML:1.0` directive won't have the desired effect when passing a file through `yamlfmt`, and if you have 1.0-only syntax in your document the formatter may end up failing in other ways that will be unfixable.
 
+### EditorConfig
+
+When using the `basic` formatter on file paths, `yamlfmt` resolves [EditorConfig](https://editorconfig.org/) settings per file as a fallback between built-in defaults and explicit configuration.
+Configuration precedence from lowest to highest is: built-in defaults, `.editorconfig`, `.yamlfmt`, and `-formatter` CLI flags.
+
+Supported EditorConfig properties:
+
+| EditorConfig Property | Basic Formatter Setting | Notes |
+|:----------------------|:------------------------|:------|
+| `indent_size` | `indent` | Positive integers only; `tab` is ignored because YAML forbids tab indentation. |
+| `end_of_line` | `line_ending` | Supports `lf` and `crlf`; `cr` is ignored. |
+| `trim_trailing_whitespace` | `trim_trailing_whitespace` | Boolean (`true` or `false`). |
+| `insert_final_newline` | `eof_newline` | `true` ensures a trailing newline; `false` does not strip a trailing newline emitted by the YAML encoder. |
+
+Limitations:
+
+* Formatting from stdin (`-in` or `-`) has no file path, so `.editorconfig` is not applied.
+* `-print_conf` prints the base configuration without per-file `.editorconfig` values.
+* Other formatters such as `kyaml` do not read `.editorconfig`.
+
 ## KYAML Formatter
 
 The `kyaml` formatter will read any YAML file and output it in [KYAML format](https://kubernetes.io/docs/reference/encodings/kyaml/). This formatter can read any valid YAML document and output it in KYAML format (this includes KYAML documents, which are themselves valid YAML documents).
