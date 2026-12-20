@@ -26,6 +26,7 @@ import (
 type ConsecutiveEngine struct {
 	LineSepCharacter string
 	Formatter        yamlfmt.Formatter
+	FormatterForPath func(path string) (yamlfmt.Formatter, string, error)
 	ContinueOnError  bool
 	OutputFormat     EngineOutputFormat
 	Quiet            bool
@@ -46,7 +47,8 @@ func (e *ConsecutiveEngine) Format(paths []string) (fmt.Stringer, error) {
 	if logger.DebugCodeIsActive(logger.DebugCodeDiffs) {
 		logger.Debug(
 			logger.DebugCodeDiffs,
-			fmt.Sprintf("The following files were modified:\n%s", formatDiffs.StrOutput()),
+			"The following files were modified:\n%s",
+			formatDiffs.StrOutput(),
 		)
 	}
 
@@ -106,7 +108,19 @@ func (e *ConsecutiveEngine) formatFileContent(path string) (*yamlfmt.FileDiff, e
 	if err != nil {
 		return nil, err
 	}
-	formatted, err := e.FormatContent(content)
+	formatter := e.Formatter
+	lineSep := e.LineSepCharacter
+	if e.FormatterForPath != nil {
+		var resolvedSep string
+		formatter, resolvedSep, err = e.FormatterForPath(path)
+		if err != nil {
+			return nil, err
+		}
+		if resolvedSep != "" {
+			lineSep = resolvedSep
+		}
+	}
+	formatted, err := formatter.Format(content)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +129,7 @@ func (e *ConsecutiveEngine) formatFileContent(path string) (*yamlfmt.FileDiff, e
 		Diff: &yamlfmt.FormatDiff{
 			Original:  content,
 			Formatted: formatted,
-			LineSep:   e.LineSepCharacter,
+			LineSep:   lineSep,
 		},
 	}, nil
 }
