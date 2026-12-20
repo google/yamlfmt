@@ -20,12 +20,19 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 
+	"github.com/editorconfig/editorconfig-core-go/v2"
 	"github.com/google/yamlfmt"
 	"github.com/google/yamlfmt/engine"
+	"github.com/google/yamlfmt/internal/logger"
 	"github.com/google/yamlfmt/pkg/yaml"
 	"github.com/mitchellh/mapstructure"
 )
+
+type editorConfigFactory interface {
+	NewFormatterWithEditorConfig(config map[string]any, ec *editorconfig.Definition) (yamlfmt.Formatter, error)
+}
 
 type FormatterConfig struct {
 	Type              string         `mapstructure:"type"`
@@ -61,12 +68,17 @@ type Command struct {
 }
 
 func (c *Command) Run() error {
-	formatter, err := c.getFormatter()
+	factory, err := c.getFactory()
+	if err != nil {
+		return err
+	}
+	baseSettings := c.formatterSettings()
+	formatter, err := factory.NewFormatter(baseSettings)
 	if err != nil {
 		return err
 	}
 
-	lineSepChar, err := c.Config.LineEnding.Separator()
+	lineSepChar, err := c.defaultLineEnding().Separator()
 	if err != nil {
 		return err
 	}
@@ -78,6 +90,9 @@ func (c *Command) Run() error {
 		Verbose:          c.Verbose,
 		ContinueOnError:  c.Config.ContinueOnError,
 		OutputFormat:     c.Config.OutputFormat,
+	}
+	if ecFactory, ok := factory.(editorConfigFactory); ok {
+		eng.FormatterForPath = newEditorConfigResolver(ecFactory, baseSettings, formatter, lineSepChar)
 	}
 
 	var paths []string
@@ -151,6 +166,9 @@ func (c *Command) Run() error {
 		if err != nil {
 			return err
 		}
+		if c.Config.LineEnding == "" {
+			commandConfig["line_ending"] = c.defaultLineEnding()
+		}
 		delete(commandConfig, "formatter")
 		out, err := yaml.Marshal(commandConfig)
 		if err != nil {
@@ -174,7 +192,33 @@ func (c *Command) Run() error {
 	return nil
 }
 
-func (c *Command) getFormatter() (yamlfmt.Formatter, error) {
+func (c *Command) defaultLineEnding() yamlfmt.LineBreakStyle {
+	if c.Config.LineEnding != "" {
+		return c.Config.LineEnding
+	}
+	if runtime.GOOS == "windows" {
+		return yamlfmt.LineBreakStyleCRLF
+	}
+	return yamlfmt.LineBreakStyleLF
+}
+
+func (c *Command) formatterSettings() map[string]any {
+	settings := map[string]any{}
+	if c.Config.FormatterConfig != nil {
+		for k, v := range c.Config.FormatterConfig.FormatterSettings {
+			settings[k] = v
+		}
+	}
+	// Formatter-level line_ending takes precedence over top-level line_ending.
+	// Leave the key absent when top-level line_ending is unset so fallback
+	// configuration sources can still apply.
+	if _, ok := settings["line_ending"]; !ok && c.Config.LineEnding != "" {
+		settings["line_ending"] = c.Config.LineEnding
+	}
+	return settings
+}
+
+func (c *Command) getFactory() (yamlfmt.Factory, error) {
 	var factoryType string
 
 	// In the existing codepaths, this value is always set. But
@@ -182,20 +226,64 @@ func (c *Command) getFormatter() (yamlfmt.Formatter, error) {
 	// if I remember that to be the case. :)
 	if c.Config.FormatterConfig != nil {
 		factoryType = c.Config.FormatterConfig.Type
-
-		// The line ending set within the formatter settings takes precedence over setting
-		// it from the top level config. If it's not set in formatter settings, then
-		// we use the value from the top level.
-		if _, ok := c.Config.FormatterConfig.FormatterSettings["line_ending"]; !ok {
-			c.Config.FormatterConfig.FormatterSettings["line_ending"] = c.Config.LineEnding
-		}
 	}
 
-	factory, err := c.Registry.GetFactory(factoryType)
+	return c.Registry.GetFactory(factoryType)
+}
+
+func (c *Command) getFormatter() (yamlfmt.Formatter, error) {
+	factory, err := c.getFactory()
 	if err != nil {
 		return nil, err
 	}
-	return factory.NewFormatter(c.Config.FormatterConfig.FormatterSettings)
+	return factory.NewFormatter(c.formatterSettings())
+}
+
+func newEditorConfigResolver(
+	factory editorConfigFactory,
+	baseSettings map[string]any,
+	baseFormatter yamlfmt.Formatter,
+	defaultLineSep string,
+) func(string) (yamlfmt.Formatter, string, error) {
+	ecConfig := &editorconfig.Config{
+		Parser: editorconfig.NewCachedParser(),
+	}
+	baseLineSep := resolveFormatterLineSep(baseFormatter, defaultLineSep)
+	return func(path string) (yamlfmt.Formatter, string, error) {
+		ec, warn, err := ecConfig.LoadGraceful(path)
+		if warn != nil {
+			logger.Debug(logger.DebugCodeConfig, "editorconfig warning for %s: %v", path, warn)
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		if ec == nil || len(ec.Raw) == 0 {
+			return baseFormatter, baseLineSep, nil
+		}
+		f, err := factory.NewFormatterWithEditorConfig(baseSettings, ec)
+		if err != nil {
+			return nil, "", err
+		}
+		return f, resolveFormatterLineSep(f, defaultLineSep), nil
+	}
+}
+
+func resolveFormatterLineSep(f yamlfmt.Formatter, fallback string) string {
+	configMap, err := f.ConfigMap()
+	if err != nil {
+		return fallback
+	}
+	switch v := configMap["line_ending"].(type) {
+	case yamlfmt.LineBreakStyle:
+		if sep, err := v.Separator(); err == nil {
+			return sep
+		}
+	case string:
+		if sep, err := yamlfmt.LineBreakStyle(v).Separator(); err == nil {
+			return sep
+		}
+	}
+	return fallback
 }
 
 func (c *Command) collectPaths() ([]string, error) {

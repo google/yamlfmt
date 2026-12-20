@@ -16,7 +16,9 @@ package basic
 
 import (
 	"runtime"
+	"strconv"
 
+	"github.com/editorconfig/editorconfig-core-go/v2"
 	"github.com/google/yamlfmt"
 	yamlFeatures "github.com/google/yamlfmt/formatters/basic/features"
 )
@@ -41,6 +43,31 @@ type Config struct {
 	DisableAliasKeyCorrection bool                       `mapstructure:"disable_alias_key_correction"`
 	ForceArrayStyle           yamlFeatures.SequenceStyle `mapstructure:"force_array_style"`
 	ForceQuoteStyle           yamlFeatures.QuoteStyle    `mapstructure:"force_quote_style"`
+}
+
+func (c *Config) applyEditorConfig(ec *editorconfig.Definition) {
+	if ec == nil {
+		return
+	}
+
+	if indent, err := strconv.Atoi(ec.IndentSize); err == nil && indent > 0 {
+		c.Indent = indent
+	}
+
+	switch ec.EndOfLine {
+	case editorconfig.EndOfLineCrLf:
+		c.LineEnding = yamlfmt.LineBreakStyleCRLF
+	case editorconfig.EndOfLineLf:
+		c.LineEnding = yamlfmt.LineBreakStyleLF
+	}
+
+	if ec.TrimTrailingWhitespace != nil {
+		c.TrimTrailingWhitespace = *ec.TrimTrailingWhitespace
+	}
+
+	if ec.InsertFinalNewline != nil {
+		c.EOFNewline = *ec.InsertFinalNewline
+	}
 }
 
 func DefaultConfig() *Config {
