@@ -49,6 +49,30 @@ type FilepathCollector struct {
 	Extensions []string
 }
 
+// MatchPath tests a single path, including files that have not yet been saved.
+func (c *FilepathCollector) MatchPath(path string) (bool, error) {
+	path = filepath.Clean(path)
+	matches := func(pattern string, include bool) bool {
+		pattern = filepath.Clean(pattern)
+		if path == pattern {
+			return true
+		}
+		rel, err := filepath.Rel(pattern, path)
+		return err == nil && filepath.IsLocal(rel) && (!include || c.extensionMatches(path))
+	}
+	for _, pattern := range c.Exclude {
+		if matches(pattern, false) {
+			return false, nil
+		}
+	}
+	for _, pattern := range c.Include {
+		if matches(pattern, true) {
+			return true, nil
+		}
+	}
+	return len(c.Include) == 0, nil
+}
+
 func (c *FilepathCollector) CollectPaths() ([]string, error) {
 	logger.Debug(logger.DebugCodePaths, "using file path matching. include patterns: %s", c.Include)
 	pathsFound := []string{}
@@ -161,6 +185,22 @@ func (c *FilepathCollector) extensionMatches(name string) bool {
 type DoublestarCollector struct {
 	Include []string
 	Exclude []string
+}
+
+// MatchPath applies glob patterns directly to a path without expanding them on disk.
+func (c *DoublestarCollector) MatchPath(path string) (bool, error) {
+	path = filepath.Clean(path)
+	for _, pattern := range c.Exclude {
+		if match, err := doublestar.PathMatch(filepath.Clean(pattern), path); err != nil || match {
+			return false, err
+		}
+	}
+	for _, pattern := range c.Include {
+		if match, err := doublestar.PathMatch(filepath.Clean(pattern), path); err != nil || match {
+			return match, err
+		}
+	}
+	return len(c.Include) == 0, nil
 }
 
 func (c *DoublestarCollector) CollectPaths() ([]string, error) {
@@ -327,6 +367,12 @@ func NewPatternFileCollectorFS(r io.Reader, fs fs.FS) *PatternFileCollector {
 		fs:      fs,
 		matcher: ignore.CompileIgnoreLines(lines...),
 	}
+}
+
+// MatchPath applies the pattern file to a single working-directory-relative path.
+func (c *PatternFileCollector) MatchPath(path string) (bool, error) {
+	ok, pattern := c.matcher.MatchesPathHow(filepath.ToSlash(filepath.Clean(path)))
+	return ok && !pattern.Negate, nil
 }
 
 // CollectPaths implements the PathCollector interface.
