@@ -1,0 +1,5 @@
+args:
+  - "--output=line"
+  - '--minAlertLevel=error'
+  - "yes"
+  - '123'

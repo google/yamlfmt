@@ -77,5 +77,9 @@ func ConfigureYAMLFeaturesFromConfig(config *Config) (yamlFeatures.YAMLFeatureLi
 		featureList = append(featureList, quoteStyleFeature)
 	}
 
+	if config.PreferUnquotedStrings {
+		featureList = append(featureList, yamlFeatures.FeaturePreferUnquotedStrings)
+	}
+
 	return featureList, nil
 }

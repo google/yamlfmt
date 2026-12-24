@@ -188,6 +188,14 @@ func TestForceFlowStyle(t *testing.T) {
 	}.Run(t)
 }
 
+func TestPreferUnquotedStrings(t *testing.T) {
+	TestCase{
+		Dir:     "prefer_unquoted_strings",
+		Command: yamlfmtWithArgs("-formatter prefer_unquoted_strings=true -formatter force_array_style=flow ."),
+		Update:  *updateFlag,
+	}.Run(t)
+}
+
 func TestVerboseFormat(t *testing.T) {
 	TestCase{
 		Dir:     "verbose_format",

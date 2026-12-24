@@ -21,7 +21,9 @@ import (
 
 	"github.com/google/yamlfmt/formatters/basic"
 	"github.com/google/yamlfmt/formatters/basic/features"
+	"github.com/google/yamlfmt/pkg/yaml"
 	"github.com/stretchr/testify/require"
+	referenceyaml "gopkg.in/yaml.v3"
 )
 
 var factory = basic.BasicFormatterFactory{}
@@ -227,6 +229,61 @@ b: [1, 2]`,
 			badConfigErr: features.ErrUnrecognizedQuoteStyle,
 		},
 		{
+			name: "prefer unquoted strings in flow sequences",
+			config: map[string]any{
+				"prefer_unquoted_strings": true,
+				"force_array_style":       "flow",
+			},
+			input: `args:
+  - "--output=line"
+  - '--minAlertLevel=error'`,
+			expect: `args: [--output=line, --minAlertLevel=error]`,
+		},
+		{
+			name: "prefer unquoted strings preserves ambiguous scalars",
+			config: map[string]any{
+				"prefer_unquoted_strings": true,
+			},
+			input:  `values: ["yes", 'no', "on", 'off', "true", "null", "~", "123", "1.0", "2025-01-01", "1:20", "1e999", "0x100000000000000000000", "", "a,b", 'a: b', "#comment", "a #comment", " trailing ", "<<", "hello", "世界"]`,
+			expect: `values: ["yes", 'no', "on", 'off', "true", "null", "~", "123", "1.0", "2025-01-01", "1:20", "1e999", "0x100000000000000000000", "", "a,b", 'a: b', "#comment", "a #comment", " trailing ", "<<", hello, 世界]`,
+		},
+		{
+			name: "prefer unquoted strings handles nested maps and anchors",
+			config: map[string]any{
+				"prefer_unquoted_strings": true,
+			},
+			input: `"root":
+  "key": &a "a,b" # comment
+  alias: *a
+  flow: {"key": ["a,b", "safe"]}
+  tagged: !!str "xyz"
+  custom: !custom "xyz"
+  block: |-
+    literal text`,
+			expect: `root:
+  key: &a a,b # comment
+  alias: *a
+  flow: {key: ["a,b", safe]}
+  tagged: !!str "xyz"
+  custom: !custom "xyz"
+  block: |-
+    literal text`,
+		},
+		{
+			name: "prefer unquoted strings respects quote style of remaining strings",
+			config: map[string]any{
+				"prefer_unquoted_strings": true,
+				"force_quote_style":       "single",
+			},
+			input:  `values: ["hello", "123"]`,
+			expect: `values: [hello, '123']`,
+		},
+		{
+			name:  "prefer unquoted strings defaults to false",
+			input: `args: ["--output=line", '--minAlertLevel=error']`,
+		},
+
+		{
 			name: "alias key correction",
 			input: `alias: &a something
 map:
@@ -405,4 +462,43 @@ func stripTrailingNewline(s string) string {
 		}
 	}
 	return s
+}
+
+func TestPreferUnquotedStringsPreservesData(t *testing.T) {
+	input := []byte(`"root":
+  "yes": "no"
+  "<<": "not a merge"
+  "=": "not a value indicator"
+  nested: {"array": ["--flag", "value", "1e3", "0123", "0x42", ".inf", ".nan", "12:34:56", "a: b", "a,b", "a[b]", "a{b}", "#text", "x #text", "x\nnew", "x\tnew", "a?b", "null", "false"]}
+  anchor: &ref 'annotation'
+  alias: *ref
+  quoted: !!str "42"
+  multiline: |-
+    two lines
+    of text
+`)
+	for _, style := range []string{"block", "flow"} {
+		t.Run(style, func(t *testing.T) {
+			f, err := factory.NewFormatter(map[string]any{
+				"prefer_unquoted_strings": true,
+				"force_array_style":       style,
+			})
+			require.NoError(t, err)
+			formatted, err := f.Format(input)
+			require.NoError(t, err)
+			var before, after any
+			require.NoError(t, yaml.Unmarshal(input, &before))
+			require.NoError(t, yaml.Unmarshal(formatted, &after))
+			require.Equal(t, before, after)
+			// Check that the upstream YAML parser, including its merge-key
+			// handling, also sees the same values before and after formatting.
+			var referenceBefore, referenceAfter any
+			require.NoError(t, referenceyaml.Unmarshal(input, &referenceBefore))
+			require.NoError(t, referenceyaml.Unmarshal(formatted, &referenceAfter))
+			require.Equal(t, referenceBefore, referenceAfter)
+			again, err := f.Format(formatted)
+			require.NoError(t, err)
+			require.Equal(t, formatted, again)
+		})
+	}
 }

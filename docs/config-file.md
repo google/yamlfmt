@@ -96,6 +96,7 @@ The `basic` formatter is the default formatter that takes the data provided, ser
 | `disable_alias_key_correction` | bool        | false   | Disables functionality to fix alias nodes being used as keys. See #247 for details. |
 | `force_array_style`         | `flow`, `block`, or empty | empty   | If set, forces arrays to be output in a particular style, either `flow` (`[]`) or `block` (`- x`). If unset, the style from the original document is used. |
 | `force_quote_style`         | `single`, `double`, or empty | empty   | If set, forces all nodes with quotes into either single `'` or double `"` quotes. |
+| `prefer_unquoted_strings`   | boolean | false | Remove single or double quotes from strings only when they can be emitted as equivalent plain YAML scalars. Ambiguous scalars, explicit tags, and strings requiring quotes retain their quotes. If `force_quote_style` is also set, it applies to the remaining quoted strings. |
 
 ### Additional Notes
 
