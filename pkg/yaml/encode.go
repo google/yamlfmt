@@ -331,6 +331,39 @@ func isOldBool(s string) (result bool) {
 	}
 }
 
+// Base-prefixed numbers can overflow the resolver's integer representation
+// but may still be treated as numbers by other YAML parsers.
+var basePrefixedNumber = regexp.MustCompile(`^[-+]?0([xX][0-9a-fA-F_]+|[oO][0-7_]+|[bB][01_]+)$`)
+
+// CanUsePlainString reports whether s can be emitted without quotes as a string
+// in the specified block or flow context. It also considers YAML 1.1 scalar
+// spellings for compatibility with parsers that still use those rules.
+func CanUsePlainString(s string, flow bool) bool {
+	if s == "" || s == "<<" || s == "=" || !utf8.ValidString(s) {
+		return false
+	}
+	tag, _ := resolve("", s)
+	if tag != strTag || isBase60Float(s) || isOldBool(s) {
+		return false
+	}
+	// A numeric spelling can still resolve to a string if the value is out
+	// of range. Keep it quoted for parsers with wider numeric types.
+	if yamlStyleFloat.MatchString(strings.ReplaceAll(s, "_", "")) || basePrefixedNumber.MatchString(s) {
+		return false
+	}
+
+	// Reuse the emitter's syntax checks rather than maintain a separate list
+	// of YAML indicators, whitespace, and characters that need quoting.
+	emitter := yaml_emitter_t{unicode: true}
+	if !yaml_emitter_analyze_scalar(&emitter, []byte(s)) {
+		return false
+	}
+	if flow {
+		return emitter.scalar_data.flow_plain_allowed
+	}
+	return emitter.scalar_data.block_plain_allowed
+}
+
 func (e *encoder) stringv(tag string, in reflect.Value) {
 	var style yaml_scalar_style_t
 	s := in.String()

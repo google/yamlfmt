@@ -41,6 +41,7 @@ type Config struct {
 	DisableAliasKeyCorrection bool                       `mapstructure:"disable_alias_key_correction"`
 	ForceArrayStyle           yamlFeatures.SequenceStyle `mapstructure:"force_array_style"`
 	ForceQuoteStyle           yamlFeatures.QuoteStyle    `mapstructure:"force_quote_style"`
+	PreferUnquotedStrings     bool                       `mapstructure:"prefer_unquoted_strings"`
 }
 
 func DefaultConfig() *Config {
