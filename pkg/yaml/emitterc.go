@@ -650,7 +650,10 @@ func yaml_emitter_emit_flow_mapping_key(emitter *yaml_emitter_t, event *yaml_eve
 	}
 
 	if event.typ == yaml_MAPPING_END_EVENT {
-		if (emitter.canonical || len(emitter.head_comment)+len(emitter.foot_comment)+len(emitter.tail_comment) > 0) && !first && !trail {
+		// Head and tail comments are written inside the braces, so they need a
+		// separator after the last entry. A foot comment is written after the
+		// closing brace and must not add a trailing comma.
+		if (emitter.canonical || len(emitter.head_comment)+len(emitter.tail_comment) > 0) && !first && !trail {
 			if !yaml_emitter_write_indicator(emitter, []byte{','}, false, false, false) {
 				return false
 			}

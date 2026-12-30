@@ -227,6 +227,19 @@ b: [1, 2]`,
 			badConfigErr: features.ErrUnrecognizedQuoteStyle,
 		},
 		{
+			name: "flow mapping with foot comment has no trailing comma",
+			input: `a:
+  - {b: 1, c: 2}
+  # foot comment
+d: 3`,
+		},
+		{
+			name: "flow mapping with tail comment keeps separator",
+			input: `{a: 1,
+  # tail comment
+}`,
+		},
+		{
 			name: "alias key correction",
 			input: `alias: &a something
 map:
@@ -340,6 +353,21 @@ x:
 
         # bye
       echo "hello, world"
+`,
+		},
+		{
+			name:   "flow mapping before document end (single)",
+			single: true,
+			input: `a:
+  - {b: 1, c: 2}
+
+---
+d: 3`,
+			expect: `a:
+  - {b: 1, c: 2}
+
+---
+d: 3
 `,
 		},
 		{
