@@ -759,6 +759,9 @@ func yaml_emitter_emit_block_sequence_item(emitter *yaml_emitter_t, event *yaml_
 		}
 	}
 	if event.typ == yaml_SEQUENCE_END_EVENT {
+		if !yaml_emitter_process_foot_comment(emitter) {
+			return false
+		}
 		emitter.indent = emitter.indents[len(emitter.indents)-1]
 		emitter.indents = emitter.indents[:len(emitter.indents)-1]
 		emitter.state = emitter.states[len(emitter.states)-1]

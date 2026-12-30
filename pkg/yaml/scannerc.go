@@ -2931,6 +2931,12 @@ func yaml_parser_scan_comments(parser *yaml_parser_t, scan_mark yaml_mark_t) boo
 			continue
 		}
 		c := parser.buffer[parser.buffer_pos+peek]
+		// The LF in a CRLF pair continues the same break. Do not treat
+		// it as the blank line that ends a group of comments.
+		if c == '\n' && peek > 0 && parser.buffer[parser.buffer_pos+peek-1] == '\r' {
+			column = 0
+			continue
+		}
 		var close_flow = parser.flow_level > 0 && (c == ']' || c == '}')
 		if close_flow || is_breakz(parser.buffer, parser.buffer_pos+peek) {
 			// Got line break or terminator.
@@ -2959,13 +2965,7 @@ func yaml_parser_scan_comments(parser *yaml_parser_t, scan_mark yaml_mark_t) boo
 					}
 				} else {
 					if len(text) > 0 && parser.buffer[parser.buffer_pos+peek] != 0 {
-						// When scanning CRLF files, this can mistakenly think it's peeking ahead to
-						// another line break, when in fact it has just peeked to the LF in the CRLF.
-						// Checking if we're in a CRLF at the current buffer position determines whether
-						// we've hit this edge case or not.
-						if !is_crlf(parser.buffer, parser.buffer_pos) {
-							text = append(text, '\n')
-						}
+						text = append(text, '\n')
 					}
 				}
 			}
@@ -2982,6 +2982,9 @@ func yaml_parser_scan_comments(parser *yaml_parser_t, scan_mark yaml_mark_t) boo
 		if len(text) > 0 && (close_flow || column-1 < next_indent && column != start_mark.column) {
 			// The comment at the different indentation is a foot of the
 			// preceding data rather than a head of the upcoming one.
+			if start_mark.column-1 < next_indent {
+				token_mark = start_mark
+			}
 			parser.comments = append(parser.comments, yaml_comment_t{
 				scan_mark:  scan_mark,
 				token_mark: token_mark,

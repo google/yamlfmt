@@ -286,7 +286,8 @@ func (p *parser) mapping() *Node {
 			}
 		}
 		v := p.parseChild(n)
-		if k.FootComment == "" && v.FootComment != "" {
+		// A block sequence emits its footer at the indent of its items.
+		if k.FootComment == "" && v.FootComment != "" && (v.Kind != SequenceNode || v.Style&FlowStyle != 0) {
 			k.FootComment = v.FootComment
 			v.FootComment = ""
 		}
