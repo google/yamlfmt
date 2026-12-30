@@ -15,6 +15,7 @@
 package formattest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/yamlfmt/pkg/yaml"
@@ -144,4 +145,92 @@ func TestAliasKey(t *testing.T) {
 			enc.SetCorrectAliasKeys(true)
 		},
 	}.Run(t)
+}
+
+func TestBlockCollectionComments(t *testing.T) {
+	for name, input := range map[string]string{
+		"anchored mapping": `items:
+  - first: 1
+  # group
+  - &entry
+    # field
+    name: example
+  - *entry
+`,
+		"tagged mapping": `items:
+  # group
+  - !!map
+    name: example
+`,
+		"anchored sequence": `items:
+  # group
+  - &list
+    - first
+    - second
+`,
+		"between and after groups": `items:
+  # group one
+  - name: first
+    value: 1
+  # end one
+
+  # group two
+  - name: second
+    value: 2
+  # end two
+`,
+		"before next key": `items:
+  - name: value
+  # end
+next: 1
+`,
+		"dedented mapping footer": `outer:
+  inner:
+    name: example
+  # end inner
+next: 1
+`,
+		"nested groups": `items:
+  - nested:
+      - name: example
+      # end nested
+  # end items
+`,
+		"empty items with CRLF": "# first\r\n-\r\n# second\r\n-\r\n",
+		"empty items": `items:
+  # empty
+  -
+  # anchored
+  - &blank # inline anchored
+  # alias
+  - *blank
+  # tagged
+  - !!null # inline tagged
+  # final
+  -
+`,
+		"scalar and flow items": `items:
+  # scalar
+  - &text plain
+  # flow
+  - &flow {name: example}
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var node yaml.Node
+			if err := yaml.Unmarshal([]byte(input), &node); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			enc := yaml.NewEncoder(&out)
+			enc.SetIndent(2)
+			if err := enc.Encode(&node); err != nil {
+				t.Fatal(err)
+			}
+			want := strings.ReplaceAll(input, "\r\n", "\n")
+			if got := out.String(); got != want {
+				t.Errorf("expected:\n%s\ngot:\n%s", want, got)
+			}
+		})
+	}
 }

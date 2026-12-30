@@ -80,6 +80,13 @@ func peek_token(parser *yaml_parser_t) *yaml_token_t {
 func yaml_parser_unfold_comments(parser *yaml_parser_t, token *yaml_token_t) {
 	for parser.comments_head < len(parser.comments) && token.start_mark.index >= parser.comments[parser.comments_head].token_mark.index {
 		comment := &parser.comments[parser.comments_head]
+		// A dedented footer between sequence items belongs before the next
+		// dash. Keep the blank line separating it from the next group.
+		if token.typ == yaml_BLOCK_ENTRY_TOKEN && len(comment.foot) > 0 &&
+			comment.start_mark.index < token.start_mark.index && comment.start_mark.column == token.start_mark.column+1 {
+			comment.head = append(comment.foot, '\n')
+			comment.foot = nil
+		}
 		if len(comment.head) > 0 {
 			if token.typ == yaml_BLOCK_END_TOKEN {
 				// No heads on ends, so keep comment.head for a follow up token.
@@ -427,7 +434,6 @@ func yaml_parser_set_event_comments(parser *yaml_parser_t, event *yaml_event_t) 
 	parser.line_comment = nil
 	parser.foot_comment = nil
 	parser.tail_comment = nil
-	parser.stem_comment = nil
 }
 
 // Parse the productions:
@@ -634,10 +640,6 @@ func yaml_parser_parse_node(parser *yaml_parser_t, event *yaml_event_t, block, i
 			implicit:   implicit,
 			style:      yaml_style_t(yaml_BLOCK_SEQUENCE_STYLE),
 		}
-		if parser.stem_comment != nil {
-			event.head_comment = parser.stem_comment
-			parser.stem_comment = nil
-		}
 		return true
 	}
 	if block && token.typ == yaml_BLOCK_MAPPING_START_TOKEN {
@@ -651,10 +653,6 @@ func yaml_parser_parse_node(parser *yaml_parser_t, event *yaml_event_t, block, i
 			tag:        tag,
 			implicit:   implicit,
 			style:      yaml_style_t(yaml_BLOCK_MAPPING_STYLE),
-		}
-		if parser.stem_comment != nil {
-			event.head_comment = parser.stem_comment
-			parser.stem_comment = nil
 		}
 		return true
 	}
@@ -704,21 +702,7 @@ func yaml_parser_parse_block_sequence_entry(parser *yaml_parser_t, event *yaml_e
 	}
 
 	if token.typ == yaml_BLOCK_ENTRY_TOKEN {
-		mark := token.end_mark
-		prior_head_len := len(parser.head_comment)
-		skip_token(parser)
-		yaml_parser_split_stem_comment(parser, prior_head_len)
-		token = peek_token(parser)
-		if token == nil {
-			return false
-		}
-		if token.typ != yaml_BLOCK_ENTRY_TOKEN && token.typ != yaml_BLOCK_END_TOKEN {
-			parser.states = append(parser.states, yaml_PARSE_BLOCK_SEQUENCE_ENTRY_STATE)
-			return yaml_parser_parse_node(parser, event, true, false)
-		} else {
-			parser.state = yaml_PARSE_BLOCK_SEQUENCE_ENTRY_STATE
-			return yaml_parser_process_empty_scalar(parser, event, mark)
-		}
+		return yaml_parser_parse_sequence_item(parser, event, token.end_mark, yaml_PARSE_BLOCK_SEQUENCE_ENTRY_STATE)
 	}
 	if token.typ == yaml_BLOCK_END_TOKEN {
 		parser.state = parser.states[len(parser.states)-1]
@@ -726,11 +710,12 @@ func yaml_parser_parse_block_sequence_entry(parser *yaml_parser_t, event *yaml_e
 		parser.marks = parser.marks[:len(parser.marks)-1]
 
 		*event = yaml_event_t{
-			typ:        yaml_SEQUENCE_END_EVENT,
-			start_mark: token.start_mark,
-			end_mark:   token.end_mark,
+			typ:          yaml_SEQUENCE_END_EVENT,
+			start_mark:   token.start_mark,
+			end_mark:     token.end_mark,
+			foot_comment: parser.foot_comment,
 		}
-
+		parser.foot_comment = nil
 		skip_token(parser)
 		return true
 	}
@@ -752,23 +737,7 @@ func yaml_parser_parse_indentless_sequence_entry(parser *yaml_parser_t, event *y
 	}
 
 	if token.typ == yaml_BLOCK_ENTRY_TOKEN {
-		mark := token.end_mark
-		prior_head_len := len(parser.head_comment)
-		skip_token(parser)
-		yaml_parser_split_stem_comment(parser, prior_head_len)
-		token = peek_token(parser)
-		if token == nil {
-			return false
-		}
-		if token.typ != yaml_BLOCK_ENTRY_TOKEN &&
-			token.typ != yaml_KEY_TOKEN &&
-			token.typ != yaml_VALUE_TOKEN &&
-			token.typ != yaml_BLOCK_END_TOKEN {
-			parser.states = append(parser.states, yaml_PARSE_INDENTLESS_SEQUENCE_ENTRY_STATE)
-			return yaml_parser_parse_node(parser, event, true, false)
-		}
-		parser.state = yaml_PARSE_INDENTLESS_SEQUENCE_ENTRY_STATE
-		return yaml_parser_process_empty_scalar(parser, event, mark)
+		return yaml_parser_parse_sequence_item(parser, event, token.end_mark, yaml_PARSE_INDENTLESS_SEQUENCE_ENTRY_STATE)
 	}
 	parser.state = parser.states[len(parser.states)-1]
 	parser.states = parser.states[:len(parser.states)-1]
@@ -781,30 +750,49 @@ func yaml_parser_parse_indentless_sequence_entry(parser *yaml_parser_t, event *y
 	return true
 }
 
-// Split stem comment from head comment.
-//
-// When a sequence or map is found under a sequence entry, the former head comment
-// is assigned to the underlying sequence or map as a whole, not the individual
-// sequence or map entry as would be expected otherwise. To handle this case the
-// previous head comment is moved aside as the stem comment.
-func yaml_parser_split_stem_comment(parser *yaml_parser_t, stem_len int) {
-	if stem_len == 0 {
-		return
-	}
-
+// Parse an item after a block entry indicator. Remember how much of the
+// head comment preceded the dash before reading any anchors, tags or children.
+func yaml_parser_parse_sequence_item(parser *yaml_parser_t, event *yaml_event_t, mark yaml_mark_t, state yaml_parser_state_t) bool {
+	stem_len := len(parser.head_comment)
+	skip_token(parser)
 	token := peek_token(parser)
-	if token == nil || token.typ != yaml_BLOCK_SEQUENCE_START_TOKEN && token.typ != yaml_BLOCK_MAPPING_START_TOKEN {
-		return
+	if token == nil {
+		return false
+	}
+	empty := token.typ == yaml_BLOCK_ENTRY_TOKEN || token.typ == yaml_BLOCK_END_TOKEN
+	if state == yaml_PARSE_INDENTLESS_SEQUENCE_ENTRY_STATE {
+		empty = empty || token.typ == yaml_KEY_TOKEN || token.typ == yaml_VALUE_TOKEN
+	}
+	if empty {
+		parser.state = state
+		if !yaml_parser_process_empty_scalar(parser, event, mark) {
+			return false
+		}
+	} else {
+		parser.states = append(parser.states, state)
+		if !yaml_parser_parse_node(parser, event, true, false) {
+			return false
+		}
 	}
 
-	parser.stem_comment = parser.head_comment[:stem_len]
-	if len(parser.head_comment) == stem_len {
-		parser.head_comment = nil
-	} else {
-		// Copy suffix to prevent very strange bugs if someone ever appends
-		// further bytes to the prefix in the stem_comment slice above.
-		parser.head_comment = append([]byte(nil), parser.head_comment[stem_len+1:]...)
+	// An anchor or tag may be the entire item, with no scalar value to
+	// consume the line comment.
+	if event.typ == yaml_SCALAR_EVENT && len(parser.line_comment) > 0 {
+		event.line_comment = parser.line_comment
+		parser.line_comment = nil
 	}
+	// Scalars with a value, aliases and flow nodes consume their comments in
+	// parse_node. For a block collection or an empty item, keep the prefix
+	// with the item and leave any subsequent comments for the next node.
+	if stem_len > 0 && len(parser.head_comment) >= stem_len {
+		event.head_comment = parser.head_comment[:stem_len:stem_len]
+		if len(parser.head_comment) == stem_len {
+			parser.head_comment = nil
+		} else {
+			parser.head_comment = parser.head_comment[stem_len+1:]
+		}
+	}
+	return true
 }
 
 // Parse the productions:
