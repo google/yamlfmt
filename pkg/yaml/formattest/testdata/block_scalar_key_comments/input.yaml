@@ -1,0 +1,12 @@
+? | # literal key
+  multi
+  line
+  key
+: value
+? "quoted \nkey" # quoted key
+: value # another comment
+? >- # folded key
+  first
+  second
+: value # value comment
+ordinary: next

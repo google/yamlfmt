@@ -66,6 +66,17 @@ func TestBlockScalar(t *testing.T) {
 	}.Run(t)
 }
 
+func TestBlockScalarKeyComments(t *testing.T) {
+	formatTestCase{
+		name:             "line comments on block scalar keys",
+		folder:           "block_scalar_key_comments",
+		configureDecoder: noopDecoder,
+		configureEncoder: func(enc *yaml.Encoder) {
+			enc.SetIndent(2)
+		},
+	}.Run(t)
+}
+
 func TestDropMergeTag(t *testing.T) {
 	formatTestCase{
 		name:             "drop merge tag",
