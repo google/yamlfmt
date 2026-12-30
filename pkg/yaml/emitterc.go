@@ -807,14 +807,20 @@ func yaml_emitter_emit_block_mapping_key(emitter *yaml_emitter_t, event *yaml_ev
 	if !yaml_emitter_write_indent(emitter) {
 		return false
 	}
-	if len(emitter.line_comment) > 0 {
-		// [Go] A line comment was provided for the key. That's unusual as the
-		//      scanner associates line comments with the value. Either way,
-		//      save the line comment and render it appropriately later.
+	// A folded block key may decode to a single line. Keep it explicit
+	// so its header can carry the comment.
+	keepKeyComment := false
+	if len(emitter.line_comment) > 0 && event.typ == yaml_SCALAR_EVENT {
+		style := event.scalar_style()
+		block := style == yaml_LITERAL_SCALAR_STYLE || style == yaml_FOLDED_SCALAR_STYLE
+		keepKeyComment = emitter.scalar_data.multiline || (block && emitter.scalar_data.block_allowed)
+	}
+	if len(emitter.line_comment) > 0 && !keepKeyComment {
+		// Other keys defer their line comments to the value.
 		emitter.key_line_comment = emitter.line_comment
 		emitter.line_comment = nil
 	}
-	if yaml_emitter_check_simple_key(emitter) {
+	if !keepKeyComment && yaml_emitter_check_simple_key(emitter) {
 		emitter.states = append(emitter.states, yaml_EMIT_BLOCK_MAPPING_SIMPLE_VALUE_STATE)
 		return yaml_emitter_emit_node(emitter, event, false, false, true, true)
 	}
@@ -822,7 +828,11 @@ func yaml_emitter_emit_block_mapping_key(emitter *yaml_emitter_t, event *yaml_ev
 		return false
 	}
 	emitter.states = append(emitter.states, yaml_EMIT_BLOCK_MAPPING_VALUE_STATE)
-	return yaml_emitter_emit_node(emitter, event, false, false, true, false)
+	if !yaml_emitter_emit_node(emitter, event, false, false, true, false) {
+		return false
+	}
+	// A block header consumes the comment. A quoted multiline key does not.
+	return yaml_emitter_process_line_comment(emitter)
 }
 
 // Expect a block value node.
