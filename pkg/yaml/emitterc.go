@@ -25,6 +25,8 @@ package yaml
 import (
 	"bytes"
 	"fmt"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Flush the buffer if needed.
@@ -1641,6 +1643,58 @@ func yaml_emitter_write_tag_content(emitter *yaml_emitter_t, value []byte, need_
 	return true
 }
 
+// yaml_emitter_can_wrap_plain_at reports whether the space at i (not preceded
+// by another space) is a legal wrap point in a plain scalar without losing
+// whitespace or creating a whitespace-only continuation line (including
+// Unicode spaces such as U+00A0 or U+3000).
+func yaml_emitter_can_wrap_plain_at(value []byte, i int) bool {
+	if i+1 >= len(value) || !is_space(value, i) || is_blankz(value, i+1) {
+		return false
+	}
+	r, _ := utf8.DecodeRune(value[i+1:])
+	return !unicode.IsSpace(r)
+}
+
+// yaml_emitter_should_wrap_plain decides whether to wrap at the space at i
+// before emitting the next unbreakable segment so plain scalars stay within
+// emitter.best_width instead of breaking only after overflowing.
+func yaml_emitter_should_wrap_plain(emitter *yaml_emitter_t, value []byte, i int) bool {
+	if emitter.best_width >= 1<<31-1 || !yaml_emitter_can_wrap_plain_at(value, i) {
+		return false
+	}
+	if emitter.column > emitter.best_width {
+		return true
+	}
+	limit := emitter.best_width - emitter.column
+	cols := 1 // space at i
+	prevSpace := true
+	for j := i + 1; j < len(value); {
+		if is_break(value, j) {
+			break
+		}
+		if is_space(value, j) {
+			if !prevSpace && yaml_emitter_can_wrap_plain_at(value, j) {
+				break
+			}
+			prevSpace = true
+			cols++
+			j++
+		} else {
+			prevSpace = false
+			w := width(value[j])
+			if w == 0 {
+				break
+			}
+			cols++
+			j += w
+		}
+		if cols > limit {
+			return true
+		}
+	}
+	return cols > limit
+}
+
 func yaml_emitter_write_plain_scalar(emitter *yaml_emitter_t, value []byte, allow_breaks bool) bool {
 	if len(value) > 0 && !emitter.whitespace {
 		if !put(emitter, ' ') {
@@ -1652,7 +1706,7 @@ func yaml_emitter_write_plain_scalar(emitter *yaml_emitter_t, value []byte, allo
 	breaks := false
 	for i := 0; i < len(value); {
 		if is_space(value, i) {
-			if allow_breaks && !spaces && emitter.column > emitter.best_width && !is_space(value, i+1) {
+			if allow_breaks && !spaces && yaml_emitter_should_wrap_plain(emitter, value, i) {
 				if !yaml_emitter_write_indent(emitter) {
 					return false
 				}

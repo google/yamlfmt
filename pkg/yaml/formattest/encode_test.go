@@ -15,8 +15,11 @@
 package formattest
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/yamlfmt/pkg/yaml"
 )
 
@@ -144,4 +147,67 @@ func TestAliasKey(t *testing.T) {
 			enc.SetCorrectAliasKeys(true)
 		},
 	}.Run(t)
+}
+
+func TestMaxLineLengthWrapping(t *testing.T) {
+	testCases := []struct {
+		name      string
+		width     int
+		indent    int
+		lineBreak yaml.LineBreakStyle
+		input     string
+		expected  string
+	}{
+		{"plain wraps before overflowing word", 20, 2, 0, "foo: hello world something longer here\n", "foo: hello world\n  something longer\n  here\n"},
+		{"plain exact width stays on one line", 20, 2, 0, "a: 12345 12345 12345\n", "a: 12345 12345 12345\n"},
+		{"plain one char over wraps before last word", 20, 2, 0, "a: 12345 12345 123456\n", "a: 12345 12345\n  123456\n"},
+		{"plain keeps consecutive spaces together", 10, 2, 0, "x: a bb  ccc\n", "x: a\n  bb  ccc\n"},
+		{"plain wraps with indent 4", 20, 4, 0, "foo: alpha beta gamma delta\n", "foo: alpha beta\n    gamma delta\n"},
+		{"plain list item wraps cleanly", 20, 2, 0, "- alpha beta gamma delta\n", "- alpha beta gamma\n  delta\n"},
+		{"plain unicode NBSP avoids blank continuation", 8, 2, 0, "a: alpha \u00a0 bravo\n", "a: alpha \u00a0\n  bravo\n"},
+		{"utf8 runes not bytes exact width 14", 14, 2, 0, "a: café résumé\n", "a: café résumé\n"},
+		{"utf8 runes wrap at width 13", 13, 2, 0, "a: café résumé\n", "a: café\n  résumé\n"},
+		{"long single word wraps around cleanly", 15, 2, 0, "a: hi supercalifragilistic end\n", "a: hi\n  supercalifragilistic\n  end\n"},
+		{"crlf line endings wrap identically", 20, 2, yaml.LineBreakStyleCRLF, "foo: alpha beta gamma delta\r\n", "foo: alpha beta\r\n  gamma delta\r\n"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			encode := func(src string) string {
+				var doc yaml.Node
+				if err := yaml.NewDecoder(strings.NewReader(src)).Decode(&doc); err != nil {
+					t.Fatalf("Decode failed: %v", err)
+				}
+				var buf bytes.Buffer
+				enc := yaml.NewEncoder(&buf)
+				enc.SetIndent(tc.indent)
+				enc.SetWidth(tc.width)
+				if tc.lineBreak != 0 {
+					enc.SetLineBreakStyle(tc.lineBreak)
+				}
+				if err := enc.Encode(&doc); err != nil {
+					t.Fatalf("Encode failed: %v", err)
+				}
+				return buf.String()
+			}
+
+			got := encode(tc.input)
+			if diff := cmp.Diff(tc.expected, got); diff != "" {
+				t.Fatalf("Encode() result differs (-want/+got):\n%s", diff)
+			}
+			var wantVal, gotVal any
+			if err := yaml.Unmarshal([]byte(tc.input), &wantVal); err != nil {
+				t.Fatalf("Unmarshal input failed: %v", err)
+			}
+			if err := yaml.Unmarshal([]byte(got), &gotVal); err != nil {
+				t.Fatalf("Unmarshal output failed: %v", err)
+			}
+			if diff := cmp.Diff(wantVal, gotVal); diff != "" {
+				t.Fatalf("decoded value changed (-want/+got):\n%s", diff)
+			}
+			if diff := cmp.Diff(got, encode(got)); diff != "" {
+				t.Fatalf("second Encode() was not idempotent (-first/+second):\n%s", diff)
+			}
+		})
+	}
 }
