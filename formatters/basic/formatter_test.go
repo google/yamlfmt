@@ -395,6 +395,57 @@ func TestRetainLineBreaksLongLine(t *testing.T) {
 	}
 }
 
+func TestMaxLineLength(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config map[string]any
+		input  string
+		expect string
+	}{
+		{
+			name:   "lf plain wrap",
+			config: map[string]any{"max_line_length": 20, "line_ending": "lf"},
+			input:  "desc: alpha beta gamma delta\n",
+			expect: "desc: alpha beta\n  gamma delta\n",
+		},
+		{
+			name:   "crlf plain wrap",
+			config: map[string]any{"max_line_length": 20, "line_ending": "crlf"},
+			input:  "desc: alpha beta gamma delta\r\n",
+			expect: "desc: alpha beta\r\n  gamma delta\r\n",
+		},
+		{
+			name:   "nbsp preserved under retain_line_breaks",
+			config: map[string]any{"max_line_length": 8, "line_ending": "lf", "retain_line_breaks": true},
+			input:  "a: alpha \u00a0 bravo\n",
+			expect: "a: alpha \u00a0\n  bravo\n",
+		},
+		{
+			name:   "nbsp preserved under retain_line_breaks_single crlf",
+			config: map[string]any{"max_line_length": 8, "line_ending": "crlf", "retain_line_breaks_single": true},
+			input:  "a: alpha \u00a0 bravo\r\n",
+			expect: "a: alpha \u00a0\r\n  bravo\r\n",
+		},
+		{
+			name:   "utf8 width 14 stays on one line",
+			config: map[string]any{"max_line_length": 14, "line_ending": "lf", "retain_line_breaks": true},
+			input:  "a: café résumé\n",
+			expect: "a: café résumé\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := factory.NewFormatter(tc.config)
+			require.NoError(t, err)
+			got, err := f.Format([]byte(tc.input))
+			require.NoError(t, err)
+			require.Equal(t, tc.expect, string(got))
+			got2, err := f.Format(got)
+			require.NoError(t, err)
+			require.Equal(t, string(got), string(got2))
+		})
+	}
+}
+
 func stripTrailingNewline(s string) string {
 	// strip trailing \n or \r\n characters
 	if len(s) > 0 {
