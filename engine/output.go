@@ -144,5 +144,5 @@ type byPath []gitlab.CodeQuality
 func (b byPath) Len() int           { return len(b) }
 func (b byPath) Less(i, j int) bool { return b[i].Location.Path < b[j].Location.Path }
 func (b byPath) Swap(i, j int) {
-	b[i].Location.Path, b[j].Location.Path = b[j].Location.Path, b[i].Location.Path
+	b[i], b[j] = b[j], b[i]
 }
